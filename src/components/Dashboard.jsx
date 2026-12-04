@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { getClientes, getTodasNegociacoesConcluidas, updateNegociacaoConcluida, deleteNegociacaoConcluida, getTodasParcelas, saveParcela, updateParcela, deleteParcela } from '../lib/supabase'
 import { RESPONSAVEIS } from '../lib/responsaveis'
+import { NICHOS } from '../lib/nichos'
 import ClienteForm from './ClienteForm'
 import ClienteDetalhes from './ClienteDetalhes'
 import './Dashboard.css'
@@ -19,6 +20,7 @@ export default function Dashboard({ session }) {
   const [valorFilter, setValorFilter] = useState('todos')
   const [mesFilter, setMesFilter] = useState('')
   const [responsavelFilter, setResponsavelFilter] = useState('todos')
+  const [nichoFilter, setNichoFilter] = useState('todos')
   const [searchTerm, setSearchTerm] = useState('')
   const [dashTab, setDashTab] = useState('clientes')
   const [mesConcluidas, setMesConcluidas] = useState('')
@@ -268,12 +270,20 @@ export default function Dashboard({ session }) {
       respMatch = cliente.responsavel === responsavelFilter
     }
 
+    // Filtro de nicho
+    let nichoMatch = true
+    if (nichoFilter === '__sem__') {
+      nichoMatch = !cliente.nicho
+    } else if (nichoFilter !== 'todos') {
+      nichoMatch = cliente.nicho === nichoFilter
+    }
+
     // Filtro de busca
     const searchMatch =
       cliente.nome.toLowerCase().includes(searchTerm.toLowerCase()) ||
       cliente.cpf_cnpj.includes(searchTerm)
 
-    return statusMatch && valorMatch && mesMatch && respMatch && searchMatch
+    return statusMatch && valorMatch && mesMatch && respMatch && nichoMatch && searchMatch
   })
 
   const stats = {
@@ -283,10 +293,10 @@ export default function Dashboard({ session }) {
   }
 
   const exportarCSV = () => {
-    const cols = ['Nome', 'Responsável', 'CPF/CNPJ', 'Telefone', 'Email', 'Banco', 'Tipo de dívida',
+    const cols = ['Nome', 'Responsável', 'Nicho', 'CPF/CNPJ', 'Telefone', 'Email', 'Banco', 'Tipo de dívida',
       'Status', 'Valor atualizado', '% Honorários', 'Último contato', 'Observações']
     const linhas = filteredClientes.map(c => [
-      c.nome, c.responsavel || '', c.cpf_cnpj, c.telefone, c.email, c.banco, c.tipo_divida,
+      c.nome, c.responsavel || '', c.nicho || '', c.cpf_cnpj, c.telefone, c.email, c.banco, c.tipo_divida,
       c.status === 'concluido' ? 'Concluído' : 'Em negociação',
       c.valor_divida_atualizado != null ? fmtMoeda(c.valor_divida_atualizado) : '',
       c.percentual_honorarios != null ? c.percentual_honorarios : '',
@@ -514,6 +524,15 @@ export default function Dashboard({ session }) {
             </div>
 
             <div className="filter-group">
+              <label>Nicho</label>
+              <select value={nichoFilter} onChange={(e) => setNichoFilter(e.target.value)}>
+                <option value="todos">Todos</option>
+                {NICHOS.map(nk => <option key={nk} value={nk}>{nk}</option>)}
+                <option value="__sem__">Sem nicho</option>
+              </select>
+            </div>
+
+            <div className="filter-group">
               <label>Mês de conclusão</label>
               <input
                 type="month"
@@ -571,6 +590,7 @@ export default function Dashboard({ session }) {
                 <tr>
                   <th>Cliente</th>
                   <th>Responsável</th>
+                  <th>Nicho</th>
                   <th>Banco/Dívida</th>
                   <th>Valor disponível</th>
                   <th>Último contato</th>
@@ -581,7 +601,7 @@ export default function Dashboard({ session }) {
               <tbody>
                 {filteredClientes.length === 0 ? (
                   <tr>
-                    <td colSpan="7" className="empty-message">
+                    <td colSpan="8" className="empty-message">
                       Nenhum cliente encontrado
                     </td>
                   </tr>
@@ -590,6 +610,7 @@ export default function Dashboard({ session }) {
                     <tr key={cliente.id}>
                       <td className="cliente-name">{cliente.nome}</td>
                       <td>{cliente.responsavel || '—'}</td>
+                      <td>{cliente.nicho || '—'}</td>
                       <td>{cliente.banco || 'Múltiplos'}</td>
                       <td>
                         {cliente.valor_disponivel

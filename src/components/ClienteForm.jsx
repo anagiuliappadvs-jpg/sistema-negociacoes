@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { saveCliente } from '../lib/supabase'
 import { RESPONSAVEIS } from '../lib/responsaveis'
+import { NICHOS } from '../lib/nichos'
 import './ClienteForm.css'
 
 export default function ClienteForm({ onClose, onClienteAdicionado }) {
@@ -16,6 +17,7 @@ export default function ClienteForm({ onClose, onClienteAdicionado }) {
     percentual_honorarios: 20,
     valor_disponivel: '',
     responsavel: '',
+    nicho: '',
     observacoes: '',
     status: 'em-negociacao',
   })
@@ -233,6 +235,14 @@ export default function ClienteForm({ onClose, onClienteAdicionado }) {
               >
                 <option value="">Selecione...</option>
                 {RESPONSAVEIS.map(r => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="nicho">Nicho</label>
+              <select id="nicho" name="nicho" value={formData.nicho} onChange={handleChange}>
+                <option value="">Selecione...</option>
+                {NICHOS.map(n => <option key={n} value={n}>{n}</option>)}
               </select>
             </div>
 

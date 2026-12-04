@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf'
 import { updateCliente, deleteCliente, getLigacoesByCliente, saveLigacao, updateLigacao, deleteLigacao, getNegociacoesConcluidas, saveNegociacaoConcluida, getDividasByCliente, saveDivida, updateDivida, deleteDivida, getDocumentos, uploadDocumento, getDocumentoUrl, deleteDocumento } from '../lib/supabase'
 import { saveParcela } from '../lib/supabase'
 import { RESPONSAVEIS } from '../lib/responsaveis'
+import { NICHOS } from '../lib/nichos'
 import './ClienteDetalhes.css'
 
 // Data de hoje no fuso local (evita o "pulo" de um dia do toISOString em UTC)
@@ -81,6 +82,7 @@ export default function ClienteDetalhes({ cliente, onBack }) {
       percentual_honorarios: dados.percentual_honorarios ?? '',
       status: dados.status || 'em-negociacao',
       responsavel: dados.responsavel || '',
+      nicho: dados.nicho || '',
       observacoes: dados.observacoes || '',
     })
     setEditando(true)
@@ -100,6 +102,7 @@ export default function ClienteDetalhes({ cliente, onBack }) {
       percentual_honorarios: form.percentual_honorarios !== '' ? parseFloat(form.percentual_honorarios) : null,
       status: form.status,
       responsavel: form.responsavel || null,
+      nicho: form.nicho || null,
       observacoes: form.observacoes.trim() || null,
       updated_at: new Date().toISOString(),
     }
@@ -244,6 +247,18 @@ export default function ClienteDetalhes({ cliente, onBack }) {
     if (error) {
       setDados({ ...dados, responsavel: anterior })
       alert('Erro ao salvar o responsável: ' + (error.message || error))
+    }
+  }
+
+  // troca rápida do nicho (salva na hora)
+  const handleNichoInline = async (value) => {
+    const novo = value || null
+    const anterior = dados.nicho
+    setDados({ ...dados, nicho: novo })
+    const { error } = await updateCliente(cliente.id, { nicho: novo })
+    if (error) {
+      setDados({ ...dados, nicho: anterior })
+      alert('Erro ao salvar o nicho: ' + (error.message || error))
     }
   }
 
@@ -505,6 +520,13 @@ export default function ClienteDetalhes({ cliente, onBack }) {
                 {RESPONSAVEIS.map(r => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
+            <div className="responsavel-inline">
+              <label>Nicho:</label>
+              <select value={dados.nicho || ''} onChange={(e) => handleNichoInline(e.target.value)}>
+                <option value="">— Não definido —</option>
+                {NICHOS.map(nk => <option key={nk} value={nk}>{nk}</option>)}
+              </select>
+            </div>
             <span className={`status-badge status-${dados.status}`}>
               {dados.status === 'em-negociacao' ? 'Em negociação' : 'Concluído'}
             </span>
@@ -599,6 +621,14 @@ export default function ClienteDetalhes({ cliente, onBack }) {
                 onChange={(e) => setForm({ ...form, responsavel: e.target.value })}>
                 <option value="">— Não definido —</option>
                 {RESPONSAVEIS.map(r => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </div>
+            <div className="form-group">
+              <label>Nicho</label>
+              <select value={form.nicho || ''}
+                onChange={(e) => setForm({ ...form, nicho: e.target.value })}>
+                <option value="">— Não definido —</option>
+                {NICHOS.map(nk => <option key={nk} value={nk}>{nk}</option>)}
               </select>
             </div>
           </div>
