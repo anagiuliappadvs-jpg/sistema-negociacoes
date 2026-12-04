@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
-import { getClientes, getTodasNegociacoesConcluidas, updateNegociacaoConcluida, deleteNegociacaoConcluida } from '../lib/supabase'
+import { getClientes, getTodasNegociacoesConcluidas, updateNegociacaoConcluida, deleteNegociacaoConcluida, getTodasParcelas, saveParcela, updateParcela, deleteParcela } from '../lib/supabase'
 import { RESPONSAVEIS } from '../lib/responsaveis'
 import ClienteForm from './ClienteForm'
 import ClienteDetalhes from './ClienteDetalhes'
@@ -25,7 +25,11 @@ export default function Dashboard({ session }) {
   const [editNeg, setEditNeg] = useState(null)
   const [negForm, setNegForm] = useState({})
   const [repasseNeg, setRepasseNeg] = useState(null)
+  const [parcelasEdit, setParcelasEdit] = useState([])
+  const [parcelasRemovidas, setParcelasRemovidas] = useState([])
+  const [salvandoParc, setSalvandoParc] = useState(false)
   const [respConcluidas, setRespConcluidas] = useState('todos')
+  const [parcelas, setParcelas] = useState([])
 
   const COMISSAO_JULIA = 0.05
 
@@ -41,7 +45,81 @@ export default function Dashboard({ session }) {
     }
     const { data: negs } = await getTodasNegociacoesConcluidas()
     setNegociacoes(negs || [])
+    const { data: parc } = await getTodasParcelas()
+    setParcelas(parc || [])
     setLoading(false)
+  }
+
+  const recarregarParcelas = async () => {
+    const { data: parc } = await getTodasParcelas()
+    setParcelas(parc || [])
+  }
+
+  const hojeISO = () => {
+    const d = new Date()
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset())
+    return d.toISOString().slice(0, 10)
+  }
+
+  // --- gerenciador de parcelas (modal de repasse) ---
+  const abrirRepasse = (n) => {
+    const ps = parcelas.filter(p => p.negociacao_id === n.id)
+      .sort((a, b) => (a.ordem || 0) - (b.ordem || 0))
+      .map(p => ({ ...p, valor_honorarios: p.valor_honorarios ?? '', data_prevista: p.data_prevista || '', data_repasse: p.data_repasse || '' }))
+    setParcelasEdit(ps.length ? ps : [{
+      _novo: true, descricao: 'À vista', valor_honorarios: n.valor_honorarios ?? '',
+      data_prevista: '', repassado: false, data_repasse: '', ordem: 1,
+    }])
+    setParcelasRemovidas([])
+    setRepasseNeg(n)
+  }
+
+  const editParc = (i, campo, valor) =>
+    setParcelasEdit(prev => prev.map((p, idx) => idx === i ? { ...p, [campo]: valor } : p))
+
+  const toggleRepassadoLocal = (i, checked) =>
+    setParcelasEdit(prev => prev.map((p, idx) => idx === i
+      ? { ...p, repassado: checked, data_repasse: checked ? (p.data_repasse || hojeISO()) : p.data_repasse }
+      : p))
+
+  const adicionarParc = () =>
+    setParcelasEdit(prev => [...prev, {
+      _novo: true, descricao: `Parcela ${prev.length + 1}`, valor_honorarios: '',
+      data_prevista: '', repassado: false, data_repasse: '', ordem: prev.length + 1,
+    }])
+
+  const removerParc = (i) => setParcelasEdit(prev => {
+    const p = prev[i]
+    if (p.id) setParcelasRemovidas(r => [...r, p.id])
+    return prev.filter((_, idx) => idx !== i)
+  })
+
+  const salvarParcelas = async () => {
+    if (!repasseNeg) return
+    setSalvandoParc(true)
+    try {
+      for (let i = 0; i < parcelasEdit.length; i++) {
+        const p = parcelasEdit[i]
+        const payload = {
+          negociacao_id: repasseNeg.id,
+          descricao: (p.descricao || '').trim() || null,
+          valor_honorarios: p.valor_honorarios !== '' ? parseFloat(p.valor_honorarios) : 0,
+          data_prevista: p.data_prevista || null,
+          repassado: !!p.repassado,
+          data_repasse: p.repassado ? (p.data_repasse || null) : null,
+          ordem: i + 1,
+        }
+        if (p.id) await updateParcela(p.id, payload)
+        else await saveParcela(payload)
+      }
+      for (const id of parcelasRemovidas) await deleteParcela(id)
+      await recarregarParcelas()
+      setRepasseNeg(null)
+    } catch (e) {
+      alert('Erro ao salvar parcelas: ' + (e.message || e))
+    } finally {
+      setSalvandoParc(false)
+    }
   }
 
   // meses de conclusão por cliente (para o filtro por mês)
@@ -69,33 +147,26 @@ export default function Dashboard({ session }) {
     .filter(n => respConcluidas === 'todos' || (n.responsavel || '') === respConcluidas)
     .slice().sort((a, b) => String(b.data_formalizacao).localeCompare(String(a.data_formalizacao)))
 
-  // --- comissão e repasse por parcelas ---
-  const comissaoDe = (n) => Number(n.valor_honorarios || 0) * COMISSAO_JULIA
-  const parcelasDe = (n) => Math.max(1, Number(n.num_parcelas || 1))
-  const pagasDe = (n) => Array.isArray(n.parcelas_pagas) ? n.parcelas_pagas : []
-  const repassadasDe = (n) => Math.min(parcelasDe(n), pagasDe(n).length)
-  const comissaoParcela = (n) => comissaoDe(n) / parcelasDe(n)
-  const jaRepassadoDe = (n) => comissaoParcela(n) * repassadasDe(n)
+  // --- comissão e repasse por parcelas (tabela 'parcelas') ---
+  const parcelasDaNeg = (negId) => parcelas.filter(p => p.negociacao_id === negId)
+    .sort((a, b) => (a.ordem || 0) - (b.ordem || 0) || String(a.created_at).localeCompare(String(b.created_at)))
+  const comissaoDaParcela = (p) => Number(p.valor_honorarios || 0) * COMISSAO_JULIA
+  const comissaoDe = (n) => {
+    const ps = parcelasDaNeg(n.id)
+    return ps.length ? ps.reduce((s, p) => s + comissaoDaParcela(p), 0) : Number(n.valor_honorarios || 0) * COMISSAO_JULIA
+  }
+  const jaRepassadoDe = (n) => parcelasDaNeg(n.id).filter(p => p.repassado).reduce((s, p) => s + comissaoDaParcela(p), 0)
   const pendenteDe = (n) => comissaoDe(n) - jaRepassadoDe(n)
+  const totalParcelasDe = (n) => parcelasDaNeg(n.id).length
+  const repassadasDe = (n) => parcelasDaNeg(n.id).filter(p => p.repassado).length
+  const proximaDataDe = (n) => parcelasDaNeg(n.id)
+    .filter(p => !p.repassado && p.data_prevista)
+    .map(p => p.data_prevista).sort()[0] || null
 
   const totalAcordoConc = concluidasFiltradas.reduce((s, n) => s + Number(n.valor_final_acordo || 0), 0)
   const totalHonorConc = concluidasFiltradas.reduce((s, n) => s + Number(n.valor_honorarios || 0), 0)
-  const totalComissaoJulia = totalHonorConc * COMISSAO_JULIA
+  const totalComissaoJulia = concluidasFiltradas.reduce((s, n) => s + comissaoDe(n), 0)
   const comissaoPendente = concluidasFiltradas.reduce((s, n) => s + pendenteDe(n), 0)
-
-  // marca/desmarca uma parcela específica como repassada
-  const toggleParcela = async (neg, idx, checked) => {
-    const set = new Set(pagasDe(neg))
-    if (checked) set.add(idx); else set.delete(idx)
-    const arr = [...set].filter(i => i >= 1 && i <= parcelasDe(neg)).sort((a, b) => a - b)
-    const anterior = neg.parcelas_pagas
-    setNegociacoes(prev => prev.map(x => x.id === neg.id ? { ...x, parcelas_pagas: arr, parcelas_repassadas: arr.length } : x))
-    const { error } = await updateNegociacaoConcluida(neg.id, { parcelas_pagas: arr, parcelas_repassadas: arr.length })
-    if (error) {
-      setNegociacoes(prev => prev.map(x => x.id === neg.id ? { ...x, parcelas_pagas: anterior } : x))
-      alert('Erro ao salvar o repasse: ' + (error.message || error))
-    }
-  }
 
   const abrirEdicaoNeg = (n) => {
     setNegForm({
@@ -104,25 +175,18 @@ export default function Dashboard({ session }) {
       valor_honorarios: n.valor_honorarios ?? '',
       data_formalizacao: String(n.data_formalizacao).slice(0, 10),
       responsavel: n.responsavel || '',
-      forma_pagamento: n.forma_pagamento || 'a-vista',
-      num_parcelas: n.num_parcelas || 1,
     })
     setEditNeg(n)
   }
 
   const salvarEdicaoNeg = async (e) => {
     e.preventDefault()
-    const parcelado = negForm.forma_pagamento === 'parcelado'
-    const nParc = parcelado ? Math.max(2, parseInt(negForm.num_parcelas, 10) || 2) : 1
     const updates = {
       valor_divida_atualizado: negForm.valor_divida_atualizado !== '' ? parseFloat(negForm.valor_divida_atualizado) : null,
       valor_final_acordo: parseFloat(negForm.valor_final_acordo) || 0,
       valor_honorarios: parseFloat(negForm.valor_honorarios) || 0,
       data_formalizacao: negForm.data_formalizacao,
       responsavel: negForm.responsavel.trim() || null,
-      forma_pagamento: parcelado ? 'parcelado' : 'a-vista',
-      num_parcelas: nParc,
-      parcelas_repassadas: Math.min(editNeg.parcelas_repassadas || 0, nParc),
     }
     const { error } = await updateNegociacaoConcluida(editNeg.id, updates)
     if (error) { alert('Erro ao salvar: ' + (error.message || error)); return }
@@ -140,19 +204,24 @@ export default function Dashboard({ session }) {
   }
 
   const exportarConcluidas = () => {
-    const cols = ['Cliente', 'Data da formalização', 'Valor do acordo', 'Honorários do escritório', 'Comissão (5%)', 'Pagamento', 'Parcelas repassadas', 'Comissão pendente', 'Responsável']
-    const linhas = concluidasFiltradas.map(n => [
-      nomePorCliente[n.cliente_id] || '—',
-      fmtData(n.data_formalizacao),
-      fmtMoeda(n.valor_final_acordo),
-      fmtMoeda(n.valor_honorarios),
-      fmtMoeda(comissaoDe(n)),
-      parcelasDe(n) > 1 ? `Parcelado ${parcelasDe(n)}x` : 'À vista',
-      `${repassadasDe(n)}/${parcelasDe(n)}`,
-      fmtMoeda(pendenteDe(n)),
-      n.responsavel || '',
-    ])
-    linhas.push(['TOTAL', '', fmtMoeda(totalAcordoConc), fmtMoeda(totalHonorConc), fmtMoeda(totalComissaoJulia), '', '', fmtMoeda(comissaoPendente), ''])
+    const cols = ['Cliente', 'Data da formalização', 'Valor do acordo', 'Honorários do escritório', 'Comissão (5%)', 'Pagamento', 'Próx. pagamento previsto', 'Parcelas repassadas', 'Comissão pendente', 'Responsável']
+    const linhas = concluidasFiltradas.map(n => {
+      const total = totalParcelasDe(n)
+      const prox = proximaDataDe(n)
+      return [
+        nomePorCliente[n.cliente_id] || '—',
+        fmtData(n.data_formalizacao),
+        fmtMoeda(n.valor_final_acordo),
+        fmtMoeda(n.valor_honorarios),
+        fmtMoeda(comissaoDe(n)),
+        total > 1 ? `Parcelado ${total}x` : 'À vista',
+        prox ? fmtData(prox) : '',
+        `${repassadasDe(n)}/${total}`,
+        fmtMoeda(pendenteDe(n)),
+        n.responsavel || '',
+      ]
+    })
+    linhas.push(['TOTAL', '', fmtMoeda(totalAcordoConc), fmtMoeda(totalHonorConc), fmtMoeda(totalComissaoJulia), '', '', '', fmtMoeda(comissaoPendente), ''])
     const esc = v => '"' + (v == null ? '' : String(v)).replace(/"/g, '""') + '"'
     const csv = '﻿' + [cols, ...linhas].map(r => r.map(esc).join(';')).join('\r\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -321,24 +390,7 @@ export default function Dashboard({ session }) {
                     {RESPONSAVEIS.map(r => <option key={r} value={r}>{r}</option>)}
                   </select>
                 </div>
-                <div className="form-row">
-                  <div className="form-group">
-                    <label>Forma de pagamento</label>
-                    <select value={negForm.forma_pagamento}
-                      onChange={(e) => setNegForm({ ...negForm, forma_pagamento: e.target.value })}>
-                      <option value="a-vista">À vista</option>
-                      <option value="parcelado">Parcelado</option>
-                    </select>
-                  </div>
-                  {negForm.forma_pagamento === 'parcelado' && (
-                    <div className="form-group">
-                      <label>Nº de parcelas</label>
-                      <input type="number" min="2" step="1" value={negForm.num_parcelas}
-                        onChange={(e) => setNegForm({ ...negForm, num_parcelas: e.target.value })} />
-                      <span className="helper-text">Comissão por parcela: R$ {fmtMoeda(((parseFloat(negForm.valor_honorarios) || 0) * COMISSAO_JULIA) / Math.max(2, parseInt(negForm.num_parcelas, 10) || 2))}</span>
-                    </div>
-                  )}
-                </div>
+                <p className="editneg-dica">As parcelas e o repasse são gerenciados no botão <strong>Repasse</strong> da tabela.</p>
               </div>
               <div className="form-actions">
                 <button type="submit" className="btn-submit">Salvar alterações</button>
@@ -351,39 +403,63 @@ export default function Dashboard({ session }) {
 
       {repasseNeg && (() => {
         const rn = negociacoes.find(x => x.id === repasseNeg.id) || repasseNeg
-        const total = parcelasDe(rn)
-        const pagas = pagasDe(rn)
-        const porParcela = comissaoParcela(rn)
+        const somaHonor = parcelasEdit.reduce((s, p) => s + (parseFloat(p.valor_honorarios) || 0), 0)
+        const comissaoTotal = somaHonor * COMISSAO_JULIA
+        const jaRep = parcelasEdit.filter(p => p.repassado).reduce((s, p) => s + (parseFloat(p.valor_honorarios) || 0) * COMISSAO_JULIA, 0)
+        const pend = comissaoTotal - jaRep
         return (
           <div className="modal-overlay" onClick={() => setRepasseNeg(null)}>
-            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-content modal-wide" onClick={(e) => e.stopPropagation()}>
               <div className="modal-header">
-                <h2>Repasse das parcelas</h2>
+                <h2>Parcelas e repasse</h2>
                 <button onClick={() => setRepasseNeg(null)} className="close-button">×</button>
               </div>
-              <div className="repasse-modal">
+              <div className="parcelas-manager">
                 <p className="editneg-cliente">{nomePorCliente[rn.cliente_id] || 'Cliente'}</p>
                 <div className="repasse-resumo">
-                  <span>Comissão total: <strong>R$ {fmtMoeda(comissaoDe(rn))}</strong></span>
-                  <span>Por parcela: <strong>R$ {fmtMoeda(porParcela)}</strong></span>
-                  <span>Já repassado: <strong>R$ {fmtMoeda(jaRepassadoDe(rn))}</strong></span>
-                  <span className="pend">Pendente: <strong>R$ {fmtMoeda(pendenteDe(rn))}</strong></span>
+                  <span>Honorários (soma): <strong>R$ {fmtMoeda(somaHonor)}</strong></span>
+                  <span>Comissão total (5%): <strong>R$ {fmtMoeda(comissaoTotal)}</strong></span>
+                  <span>Já repassado: <strong>R$ {fmtMoeda(jaRep)}</strong></span>
+                  <span className="pend">Pendente: <strong>R$ {fmtMoeda(pend)}</strong></span>
                 </div>
-                <p className="repasse-dica">Marque cada parcela conforme você repassa:</p>
-                <div className="parcelas-grid">
-                  {Array.from({ length: total }, (_, i) => i + 1).map(idx => {
-                    const checked = pagas.includes(idx)
-                    return (
-                      <label key={idx} className={`parcela-item ${checked ? 'paga' : ''}`}>
-                        <input type="checkbox" checked={checked}
-                          onChange={(e) => toggleParcela(rn, idx, e.target.checked)} />
-                        <span>Parcela {idx} <small>R$ {fmtMoeda(porParcela)}</small></span>
-                      </label>
-                    )
-                  })}
+                <p className="repasse-dica">O advogado define o valor de cada parcela (pode ter entrada), a data prevista do pagamento, e marca quando o repasse dos 5% foi feito (com a data).</p>
+
+                <div className="parcelas-tabela">
+                  <div className="parc-head">
+                    <span>Descrição</span>
+                    <span>Valor honorários</span>
+                    <span>Comissão 5%</span>
+                    <span>Data prevista</span>
+                    <span>Repassado?</span>
+                    <span>Data do repasse</span>
+                    <span></span>
+                  </div>
+                  {parcelasEdit.map((p, i) => (
+                    <div className={`parc-row ${p.repassado ? 'paga' : ''}`} key={p.id || `novo-${i}`}>
+                      <input type="text" value={p.descricao || ''} placeholder="Entrada / Parcela 1"
+                        onChange={(e) => editParc(i, 'descricao', e.target.value)} />
+                      <input type="number" step="0.01" value={p.valor_honorarios} placeholder="R$ 0,00"
+                        onChange={(e) => editParc(i, 'valor_honorarios', e.target.value)} />
+                      <span className="parc-com">R$ {fmtMoeda((parseFloat(p.valor_honorarios) || 0) * COMISSAO_JULIA)}</span>
+                      <input type="date" value={p.data_prevista || ''}
+                        onChange={(e) => editParc(i, 'data_prevista', e.target.value)} />
+                      <input type="checkbox" checked={!!p.repassado}
+                        onChange={(e) => toggleRepassadoLocal(i, e.target.checked)} />
+                      <input type="date" value={p.data_repasse || ''} disabled={!p.repassado}
+                        onChange={(e) => editParc(i, 'data_repasse', e.target.value)} />
+                      <button type="button" className="parc-remover" title="Remover parcela"
+                        onClick={() => removerParc(i)}>×</button>
+                    </div>
+                  ))}
                 </div>
+
+                <button type="button" className="btn-exportar btn-add-parc" onClick={adicionarParc}>+ Adicionar parcela</button>
+
                 <div className="form-actions">
-                  <button type="button" className="btn-cancel" onClick={() => setRepasseNeg(null)}>Fechar</button>
+                  <button type="button" className="btn-submit" disabled={salvandoParc} onClick={salvarParcelas}>
+                    {salvandoParc ? 'Salvando...' : 'Salvar'}
+                  </button>
+                  <button type="button" className="btn-cancel" onClick={() => setRepasseNeg(null)}>Cancelar</button>
                 </div>
               </div>
             </div>
@@ -609,6 +685,7 @@ export default function Dashboard({ session }) {
                       <th>Valor do acordo</th>
                       <th>Honorários</th>
                       <th>Comissão (5%)</th>
+                      <th>Data prevista</th>
                       <th className="col-repasse">Repasse</th>
                       <th>Responsável</th>
                       <th>Ação</th>
@@ -616,12 +693,13 @@ export default function Dashboard({ session }) {
                   </thead>
                   <tbody>
                     {concluidasFiltradas.length === 0 ? (
-                      <tr><td colSpan="8" className="empty-message">Nenhuma negociação concluída neste período</td></tr>
+                      <tr><td colSpan="9" className="empty-message">Nenhuma negociação concluída neste período</td></tr>
                     ) : (
                       concluidasFiltradas.map(n => {
-                        const total = parcelasDe(n)
+                        const total = totalParcelasDe(n)
                         const feitas = repassadasDe(n)
-                        const completo = feitas >= total
+                        const completo = total > 0 && feitas >= total
+                        const prox = proximaDataDe(n)
                         return (
                         <tr key={n.id} className={completo ? 'repasse-ok' : ''}>
                           <td className="cliente-name">{nomePorCliente[n.cliente_id] || '—'}</td>
@@ -629,19 +707,14 @@ export default function Dashboard({ session }) {
                           <td>R$ {fmtMoeda(n.valor_final_acordo)}</td>
                           <td>R$ {fmtMoeda(n.valor_honorarios)}</td>
                           <td className="col-comissao">R$ {fmtMoeda(comissaoDe(n))}</td>
+                          <td>{prox ? fmtData(prox) : (completo ? 'quitado' : '—')}</td>
                           <td className="col-repasse">
-                            {total <= 1 ? (
-                              <label className="repasse-check">
-                                <input type="checkbox" checked={completo}
-                                  onChange={(e) => toggleParcela(n, 1, e.target.checked)} />
-                                <span>{completo ? 'Repassado' : 'Pendente'}</span>
-                              </label>
-                            ) : (
-                              <button type="button" className={`btn-repasse ${completo ? 'ok' : ''}`}
-                                onClick={() => setRepasseNeg(n)}>
-                                {feitas}/{total} parcelas {completo ? '✓' : `· falta R$ ${fmtMoeda(pendenteDe(n))}`}
-                              </button>
-                            )}
+                            <button type="button" className={`btn-repasse ${completo ? 'ok' : ''}`}
+                              onClick={() => abrirRepasse(n)}>
+                              {total <= 1
+                                ? (completo ? 'Repassado ✓' : 'Pendente')
+                                : `${feitas}/${total} ${completo ? '✓' : `· falta R$ ${fmtMoeda(pendenteDe(n))}`}`}
+                            </button>
                           </td>
                           <td>{n.responsavel || '—'}</td>
                           <td>
@@ -662,6 +735,7 @@ export default function Dashboard({ session }) {
                         <td><strong>R$ {fmtMoeda(totalAcordoConc)}</strong></td>
                         <td><strong>R$ {fmtMoeda(totalHonorConc)}</strong></td>
                         <td className="col-comissao"><strong>R$ {fmtMoeda(totalComissaoJulia)}</strong></td>
+                        <td></td>
                         <td></td>
                         <td></td>
                         <td></td>

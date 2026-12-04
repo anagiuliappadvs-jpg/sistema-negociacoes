@@ -292,3 +292,46 @@ export async function deleteDocumento(id, path) {
 
   return { error }
 }
+
+// Parcelas do repasse dos honorários
+export async function getTodasParcelas() {
+  if (!supabase) return { data: [], error: null }
+
+  const { data, error } = await supabase
+    .from('parcelas')
+    .select('*')
+    .order('ordem', { ascending: true })
+
+  return { data, error }
+}
+
+export async function saveParcela(parcela) {
+  if (!supabase) return { error: 'Supabase não configurado' }
+
+  const { data, error } = await supabase
+    .from('parcelas')
+    .insert([parcela])
+    .select()
+
+  return { data, error }
+}
+
+export async function updateParcela(id, updates) {
+  if (!supabase) return { error: 'Supabase não configurado' }
+
+  const { data, error } = await supabase
+    .from('parcelas')
+    .update(updates)
+    .eq('id', id)
+    .select()
+
+  return { data, error }
+}
+
+export async function deleteParcela(id) {
+  if (!supabase) return { error: 'Supabase não configurado' }
+
+  const { error } = await supabase.from('parcelas').delete().eq('id', id)
+
+  return { error }
+}

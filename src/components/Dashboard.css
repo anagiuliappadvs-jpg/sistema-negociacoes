@@ -330,6 +330,81 @@
   color: #1e6b34;
 }
 
+/* Gerenciador de parcelas */
+.modal-wide { max-width: 860px; width: 95%; }
+
+.editneg-dica {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 0.25rem 0 0;
+}
+
+.parcelas-manager { padding: 0.25rem 0 0; }
+
+.parcelas-tabela {
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin-bottom: 0.75rem;
+}
+
+.parc-head, .parc-row {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 0.9fr 1.1fr 0.7fr 1.1fr 0.4fr;
+  gap: 0.4rem;
+  align-items: center;
+  padding: 0.5rem 0.6rem;
+}
+
+.parc-head {
+  background: var(--surface-1);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  letter-spacing: 0.3px;
+}
+
+.parc-row {
+  border-top: 0.5px solid var(--border);
+  font-size: 13px;
+}
+
+.parc-row.paga { background: var(--bg-success, #eaf6ec); }
+
+.parc-row input[type="text"],
+.parc-row input[type="number"],
+.parc-row input[type="date"] {
+  padding: 0.4rem 0.5rem;
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  font-size: 13px;
+  background: var(--surface-0);
+  color: var(--text-primary);
+  width: 100%;
+  min-width: 0;
+}
+
+.parc-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: #2e7d32; justify-self: center; }
+.parc-row input:disabled { opacity: 0.45; }
+
+.parc-com { font-weight: 600; color: #b8860b; font-size: 12px; }
+
+.parc-remover {
+  width: 24px; height: 24px;
+  border: 0.5px solid #e0b4b0;
+  background: transparent;
+  color: #c0392b;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  justify-self: center;
+}
+.parc-remover:hover { background: #fdecea; }
+
+.btn-add-parc { margin-bottom: 1rem; }
+
 .repasse-check {
   display: inline-flex;
   align-items: center;

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { jsPDF } from 'jspdf'
 import { updateCliente, deleteCliente, getLigacoesByCliente, saveLigacao, updateLigacao, deleteLigacao, getNegociacoesConcluidas, saveNegociacaoConcluida, getDividasByCliente, saveDivida, updateDivida, deleteDivida, getDocumentos, uploadDocumento, getDocumentoUrl, deleteDocumento } from '../lib/supabase'
+import { saveParcela } from '../lib/supabase'
 import { RESPONSAVEIS } from '../lib/responsaveis'
 import './ClienteDetalhes.css'
 
@@ -183,7 +184,22 @@ export default function ClienteDetalhes({ cliente, onBack }) {
     const nParc = parcelado ? Math.max(2, parseInt(conclusaoForm.num_parcelas, 10) || 2) : 1
     const extras = { divida_id: dividaId, forma_pagamento: parcelado ? 'parcelado' : 'a-vista', num_parcelas: nParc, parcelas_repassadas: 0 }
 
-    const { error } = await saveNegociacaoConcluida({ ...baseConclusao, ...extras })
+    const { data: negData, error } = await saveNegociacaoConcluida({ ...baseConclusao, ...extras })
+
+    // cria as parcelas (divide os honorários igualmente como ponto de partida; o advogado ajusta depois)
+    const negId = negData && negData[0] && negData[0].id
+    if (!error && negId) {
+      const honor = parseFloat(conclusaoForm.valor_honorarios) || 0
+      const valorParc = Math.round((honor / nParc) * 100) / 100
+      const parcelas = Array.from({ length: nParc }, (_, i) => ({
+        negociacao_id: negId,
+        descricao: nParc === 1 ? 'À vista' : `Parcela ${i + 1}`,
+        valor_honorarios: valorParc,
+        repassado: false,
+        ordem: i + 1,
+      }))
+      await saveParcela(parcelas)
+    }
 
     // fallback: banco ainda sem a atualização (coluna divida_id) -> comportamento antigo
     if (error) {
