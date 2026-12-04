@@ -53,6 +53,8 @@ export default function ClienteDetalhes({ cliente, onBack }) {
     valor_honorarios: '',
     data_formalizacao: hojeLocal(),
     responsavel: '',
+    forma_pagamento: 'a-vista',
+    num_parcelas: '',
   })
   const [documentos, setDocumentos] = useState([])
   const [enviandoDoc, setEnviandoDoc] = useState(false)
@@ -177,7 +179,11 @@ export default function ClienteDetalhes({ cliente, onBack }) {
       created_at: new Date().toISOString(),
     }
 
-    const { error } = await saveNegociacaoConcluida({ ...baseConclusao, divida_id: dividaId })
+    const parcelado = conclusaoForm.forma_pagamento === 'parcelado'
+    const nParc = parcelado ? Math.max(2, parseInt(conclusaoForm.num_parcelas, 10) || 2) : 1
+    const extras = { divida_id: dividaId, forma_pagamento: parcelado ? 'parcelado' : 'a-vista', num_parcelas: nParc, parcelas_repassadas: 0 }
+
+    const { error } = await saveNegociacaoConcluida({ ...baseConclusao, ...extras })
 
     // fallback: banco ainda sem a atualização (coluna divida_id) -> comportamento antigo
     if (error) {
@@ -1006,6 +1012,31 @@ export default function ClienteDetalhes({ cliente, onBack }) {
                   onChange={(e) => setConclausaoForm({ ...conclusaoForm, responsavel: e.target.value })}
                   placeholder="Nome do advogado responsável"
                 />
+              </div>
+
+              <div className="form-row">
+                <div className="form-group">
+                  <label>Forma de pagamento</label>
+                  <select
+                    value={conclusaoForm.forma_pagamento}
+                    onChange={(e) => setConclausaoForm({ ...conclusaoForm, forma_pagamento: e.target.value })}
+                  >
+                    <option value="a-vista">À vista</option>
+                    <option value="parcelado">Parcelado</option>
+                  </select>
+                  <span className="helper-text">Define como a comissão será repassada</span>
+                </div>
+                {conclusaoForm.forma_pagamento === 'parcelado' && (
+                  <div className="form-group">
+                    <label>Nº de parcelas</label>
+                    <input
+                      type="number" min="2" step="1"
+                      value={conclusaoForm.num_parcelas}
+                      onChange={(e) => setConclausaoForm({ ...conclusaoForm, num_parcelas: e.target.value })}
+                      placeholder="Ex.: 10"
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="form-actions">

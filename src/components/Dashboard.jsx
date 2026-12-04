@@ -24,6 +24,7 @@ export default function Dashboard({ session }) {
   const [mesConcluidas, setMesConcluidas] = useState('')
   const [editNeg, setEditNeg] = useState(null)
   const [negForm, setNegForm] = useState({})
+  const [respConcluidas, setRespConcluidas] = useState('todos')
 
   const COMISSAO_JULIA = 0.05
 
@@ -59,24 +60,35 @@ export default function Dashboard({ session }) {
   const nomePorCliente = {}
   clientes.forEach(c => { nomePorCliente[c.id] = c.nome })
 
-  const concluidasFiltradas = (mesConcluidas
-    ? negociacoes.filter(n => String(n.data_formalizacao).slice(0, 7) === mesConcluidas)
-    : negociacoes
-  ).slice().sort((a, b) => String(b.data_formalizacao).localeCompare(String(a.data_formalizacao)))
+  // responsáveis presentes nos concluídos (para o filtro da aba)
+  const responsaveisConcluidas = [...new Set(negociacoes.map(n => n.responsavel).filter(Boolean))].sort()
+
+  const concluidasFiltradas = negociacoes
+    .filter(n => !mesConcluidas || String(n.data_formalizacao).slice(0, 7) === mesConcluidas)
+    .filter(n => respConcluidas === 'todos' || (n.responsavel || '') === respConcluidas)
+    .slice().sort((a, b) => String(b.data_formalizacao).localeCompare(String(a.data_formalizacao)))
+
+  // --- comissão e repasse por parcelas ---
+  const comissaoDe = (n) => Number(n.valor_honorarios || 0) * COMISSAO_JULIA
+  const parcelasDe = (n) => Math.max(1, Number(n.num_parcelas || 1))
+  const repassadasDe = (n) => Math.min(parcelasDe(n), Math.max(0, Number(n.parcelas_repassadas || 0)))
+  const jaRepassadoDe = (n) => comissaoDe(n) * (repassadasDe(n) / parcelasDe(n))
+  const pendenteDe = (n) => comissaoDe(n) - jaRepassadoDe(n)
 
   const totalAcordoConc = concluidasFiltradas.reduce((s, n) => s + Number(n.valor_final_acordo || 0), 0)
   const totalHonorConc = concluidasFiltradas.reduce((s, n) => s + Number(n.valor_honorarios || 0), 0)
   const totalComissaoJulia = totalHonorConc * COMISSAO_JULIA
-  const comissaoPendente = concluidasFiltradas
-    .filter(n => !n.repasse_julia)
-    .reduce((s, n) => s + Number(n.valor_honorarios || 0) * COMISSAO_JULIA, 0)
+  const comissaoPendente = concluidasFiltradas.reduce((s, n) => s + pendenteDe(n), 0)
 
-  const toggleRepasse = async (neg, checked) => {
-    setNegociacoes(prev => prev.map(x => x.id === neg.id ? { ...x, repasse_julia: checked } : x))
-    const { error } = await updateNegociacaoConcluida(neg.id, { repasse_julia: checked })
+  // ajusta quantas parcelas já foram repassadas
+  const setRepassadas = async (neg, novo) => {
+    const total = parcelasDe(neg)
+    const val = Math.min(total, Math.max(0, novo))
+    const anterior = neg.parcelas_repassadas
+    setNegociacoes(prev => prev.map(x => x.id === neg.id ? { ...x, parcelas_repassadas: val } : x))
+    const { error } = await updateNegociacaoConcluida(neg.id, { parcelas_repassadas: val })
     if (error) {
-      // desfaz em caso de erro
-      setNegociacoes(prev => prev.map(x => x.id === neg.id ? { ...x, repasse_julia: !checked } : x))
+      setNegociacoes(prev => prev.map(x => x.id === neg.id ? { ...x, parcelas_repassadas: anterior } : x))
       alert('Erro ao salvar o repasse: ' + (error.message || error))
     }
   }
@@ -88,18 +100,25 @@ export default function Dashboard({ session }) {
       valor_honorarios: n.valor_honorarios ?? '',
       data_formalizacao: String(n.data_formalizacao).slice(0, 10),
       responsavel: n.responsavel || '',
+      forma_pagamento: n.forma_pagamento || 'a-vista',
+      num_parcelas: n.num_parcelas || 1,
     })
     setEditNeg(n)
   }
 
   const salvarEdicaoNeg = async (e) => {
     e.preventDefault()
+    const parcelado = negForm.forma_pagamento === 'parcelado'
+    const nParc = parcelado ? Math.max(2, parseInt(negForm.num_parcelas, 10) || 2) : 1
     const updates = {
       valor_divida_atualizado: negForm.valor_divida_atualizado !== '' ? parseFloat(negForm.valor_divida_atualizado) : null,
       valor_final_acordo: parseFloat(negForm.valor_final_acordo) || 0,
       valor_honorarios: parseFloat(negForm.valor_honorarios) || 0,
       data_formalizacao: negForm.data_formalizacao,
       responsavel: negForm.responsavel.trim() || null,
+      forma_pagamento: parcelado ? 'parcelado' : 'a-vista',
+      num_parcelas: nParc,
+      parcelas_repassadas: Math.min(editNeg.parcelas_repassadas || 0, nParc),
     }
     const { error } = await updateNegociacaoConcluida(editNeg.id, updates)
     if (error) { alert('Erro ao salvar: ' + (error.message || error)); return }
@@ -117,17 +136,19 @@ export default function Dashboard({ session }) {
   }
 
   const exportarConcluidas = () => {
-    const cols = ['Cliente', 'Data da formalização', 'Valor do acordo', 'Honorários do escritório', 'Comissão (5%)', 'Repasse feito?', 'Responsável']
+    const cols = ['Cliente', 'Data da formalização', 'Valor do acordo', 'Honorários do escritório', 'Comissão (5%)', 'Pagamento', 'Parcelas repassadas', 'Comissão pendente', 'Responsável']
     const linhas = concluidasFiltradas.map(n => [
       nomePorCliente[n.cliente_id] || '—',
       fmtData(n.data_formalizacao),
       fmtMoeda(n.valor_final_acordo),
       fmtMoeda(n.valor_honorarios),
-      fmtMoeda(Number(n.valor_honorarios || 0) * COMISSAO_JULIA),
-      n.repasse_julia ? 'Sim' : 'Não',
+      fmtMoeda(comissaoDe(n)),
+      parcelasDe(n) > 1 ? `Parcelado ${parcelasDe(n)}x` : 'À vista',
+      `${repassadasDe(n)}/${parcelasDe(n)}`,
+      fmtMoeda(pendenteDe(n)),
       n.responsavel || '',
     ])
-    linhas.push(['TOTAL', '', fmtMoeda(totalAcordoConc), fmtMoeda(totalHonorConc), fmtMoeda(totalComissaoJulia), '', ''])
+    linhas.push(['TOTAL', '', fmtMoeda(totalAcordoConc), fmtMoeda(totalHonorConc), fmtMoeda(totalComissaoJulia), '', '', fmtMoeda(comissaoPendente), ''])
     const esc = v => '"' + (v == null ? '' : String(v)).replace(/"/g, '""') + '"'
     const csv = '﻿' + [cols, ...linhas].map(r => r.map(esc).join(';')).join('\r\n')
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
@@ -289,6 +310,24 @@ export default function Dashboard({ session }) {
                   <label>Responsável</label>
                   <input type="text" value={negForm.responsavel}
                     onChange={(e) => setNegForm({ ...negForm, responsavel: e.target.value })} />
+                </div>
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Forma de pagamento</label>
+                    <select value={negForm.forma_pagamento}
+                      onChange={(e) => setNegForm({ ...negForm, forma_pagamento: e.target.value })}>
+                      <option value="a-vista">À vista</option>
+                      <option value="parcelado">Parcelado</option>
+                    </select>
+                  </div>
+                  {negForm.forma_pagamento === 'parcelado' && (
+                    <div className="form-group">
+                      <label>Nº de parcelas</label>
+                      <input type="number" min="2" step="1" value={negForm.num_parcelas}
+                        onChange={(e) => setNegForm({ ...negForm, num_parcelas: e.target.value })} />
+                      <span className="helper-text">Comissão por parcela: R$ {fmtMoeda(((parseFloat(negForm.valor_honorarios) || 0) * COMISSAO_JULIA) / Math.max(2, parseInt(negForm.num_parcelas, 10) || 2))}</span>
+                    </div>
+                  )}
                 </div>
               </div>
               <div className="form-actions">
@@ -457,6 +496,13 @@ export default function Dashboard({ session }) {
             <div className="filters-section">
               <div className="filters">
                 <div className="filter-group">
+                  <label>Responsável</label>
+                  <select value={respConcluidas} onChange={(e) => setRespConcluidas(e.target.value)}>
+                    <option value="todos">Todos</option>
+                    {responsaveisConcluidas.map(r => <option key={r} value={r}>{r}</option>)}
+                  </select>
+                </div>
+                <div className="filter-group">
                   <label>Mês da conclusão</label>
                   <input
                     type="month"
@@ -511,7 +557,7 @@ export default function Dashboard({ session }) {
                       <th>Valor do acordo</th>
                       <th>Honorários</th>
                       <th>Comissão (5%)</th>
-                      <th className="col-check">Repasse feito?</th>
+                      <th className="col-repasse">Repasse</th>
                       <th>Responsável</th>
                       <th>Ação</th>
                     </tr>
@@ -520,22 +566,34 @@ export default function Dashboard({ session }) {
                     {concluidasFiltradas.length === 0 ? (
                       <tr><td colSpan="8" className="empty-message">Nenhuma negociação concluída neste período</td></tr>
                     ) : (
-                      concluidasFiltradas.map(n => (
-                        <tr key={n.id} className={n.repasse_julia ? 'repasse-ok' : ''}>
+                      concluidasFiltradas.map(n => {
+                        const total = parcelasDe(n)
+                        const feitas = repassadasDe(n)
+                        const completo = feitas >= total
+                        return (
+                        <tr key={n.id} className={completo ? 'repasse-ok' : ''}>
                           <td className="cliente-name">{nomePorCliente[n.cliente_id] || '—'}</td>
                           <td>{fmtData(n.data_formalizacao)}</td>
                           <td>R$ {fmtMoeda(n.valor_final_acordo)}</td>
                           <td>R$ {fmtMoeda(n.valor_honorarios)}</td>
-                          <td className="col-comissao">R$ {fmtMoeda(Number(n.valor_honorarios || 0) * COMISSAO_JULIA)}</td>
-                          <td className="col-check">
-                            <label className="repasse-check">
-                              <input
-                                type="checkbox"
-                                checked={!!n.repasse_julia}
-                                onChange={(e) => toggleRepasse(n, e.target.checked)}
-                              />
-                              <span>{n.repasse_julia ? 'Repassado' : 'Pendente'}</span>
-                            </label>
+                          <td className="col-comissao">R$ {fmtMoeda(comissaoDe(n))}</td>
+                          <td className="col-repasse">
+                            {total <= 1 ? (
+                              <label className="repasse-check">
+                                <input type="checkbox" checked={completo}
+                                  onChange={(e) => setRepassadas(n, e.target.checked ? 1 : 0)} />
+                                <span>{completo ? 'Repassado' : 'Pendente'}</span>
+                              </label>
+                            ) : (
+                              <div className="repasse-parcelas">
+                                <button type="button" className="rep-btn" disabled={feitas <= 0}
+                                  onClick={() => setRepassadas(n, feitas - 1)}>−</button>
+                                <span className="rep-cont">{feitas}/{total}</span>
+                                <button type="button" className="rep-btn" disabled={completo}
+                                  onClick={() => setRepassadas(n, feitas + 1)}>+</button>
+                                <span className="rep-pend">{completo ? 'ok' : `falta R$ ${fmtMoeda(pendenteDe(n))}`}</span>
+                              </div>
+                            )}
                           </td>
                           <td>{n.responsavel || '—'}</td>
                           <td>
@@ -545,7 +603,8 @@ export default function Dashboard({ session }) {
                             </div>
                           </td>
                         </tr>
-                      ))
+                        )
+                      })
                     )}
                   </tbody>
                   {concluidasFiltradas.length > 0 && (

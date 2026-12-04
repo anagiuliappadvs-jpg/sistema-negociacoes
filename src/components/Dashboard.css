@@ -222,6 +222,49 @@
   text-align: center;
 }
 
+.col-repasse {
+  min-width: 170px;
+}
+
+.repasse-parcelas {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 12px;
+}
+
+.rep-btn {
+  width: 22px;
+  height: 22px;
+  border: 0.5px solid var(--border-strong);
+  background: var(--surface-1);
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  color: var(--text-primary);
+}
+
+.rep-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.rep-cont {
+  font-weight: 700;
+  min-width: 34px;
+  text-align: center;
+}
+
+.rep-pend {
+  color: #c0392b;
+  font-size: 11px;
+}
+
+tr.repasse-ok .rep-pend {
+  color: #1e6b34;
+}
+
 .repasse-check {
   display: inline-flex;
   align-items: center;
