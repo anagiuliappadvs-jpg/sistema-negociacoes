@@ -256,12 +256,77 @@
   text-align: center;
 }
 
-.rep-pend {
-  color: #c0392b;
-  font-size: 11px;
+.btn-repasse {
+  padding: 0.4rem 0.75rem;
+  border: 0.5px solid var(--border-strong);
+  background: var(--surface-1);
+  border-radius: var(--radius);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  color: var(--text-primary);
+  white-space: nowrap;
 }
 
-tr.repasse-ok .rep-pend {
+.btn-repasse:hover {
+  background: var(--surface-2);
+}
+
+.btn-repasse.ok {
+  background: var(--bg-success, #eaf6ec);
+  border-color: #bfe3c6;
+  color: #1e6b34;
+}
+
+/* modal de repasse das parcelas */
+.repasse-modal { padding: 0.5rem 0 0; }
+
+.repasse-resumo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+  font-size: 13px;
+  color: var(--text-secondary);
+  padding: 0.75rem 1rem;
+  background: var(--surface-1);
+  border-radius: var(--radius);
+  margin-bottom: 1rem;
+}
+
+.repasse-resumo .pend strong { color: #c0392b; }
+
+.repasse-dica {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin: 0 0 0.75rem;
+}
+
+.parcelas-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 0.5rem;
+  max-height: 320px;
+  overflow-y: auto;
+  margin-bottom: 1.25rem;
+}
+
+.parcela-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.parcela-item input { width: 16px; height: 16px; accent-color: #2e7d32; cursor: pointer; }
+.parcela-item small { color: var(--text-secondary); display: block; }
+
+.parcela-item.paga {
+  background: var(--bg-success, #eaf6ec);
+  border-color: #bfe3c6;
   color: #1e6b34;
 }
 

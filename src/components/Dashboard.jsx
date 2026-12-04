@@ -24,6 +24,7 @@ export default function Dashboard({ session }) {
   const [mesConcluidas, setMesConcluidas] = useState('')
   const [editNeg, setEditNeg] = useState(null)
   const [negForm, setNegForm] = useState({})
+  const [repasseNeg, setRepasseNeg] = useState(null)
   const [respConcluidas, setRespConcluidas] = useState('todos')
 
   const COMISSAO_JULIA = 0.05
@@ -71,8 +72,10 @@ export default function Dashboard({ session }) {
   // --- comissão e repasse por parcelas ---
   const comissaoDe = (n) => Number(n.valor_honorarios || 0) * COMISSAO_JULIA
   const parcelasDe = (n) => Math.max(1, Number(n.num_parcelas || 1))
-  const repassadasDe = (n) => Math.min(parcelasDe(n), Math.max(0, Number(n.parcelas_repassadas || 0)))
-  const jaRepassadoDe = (n) => comissaoDe(n) * (repassadasDe(n) / parcelasDe(n))
+  const pagasDe = (n) => Array.isArray(n.parcelas_pagas) ? n.parcelas_pagas : []
+  const repassadasDe = (n) => Math.min(parcelasDe(n), pagasDe(n).length)
+  const comissaoParcela = (n) => comissaoDe(n) / parcelasDe(n)
+  const jaRepassadoDe = (n) => comissaoParcela(n) * repassadasDe(n)
   const pendenteDe = (n) => comissaoDe(n) - jaRepassadoDe(n)
 
   const totalAcordoConc = concluidasFiltradas.reduce((s, n) => s + Number(n.valor_final_acordo || 0), 0)
@@ -80,15 +83,16 @@ export default function Dashboard({ session }) {
   const totalComissaoJulia = totalHonorConc * COMISSAO_JULIA
   const comissaoPendente = concluidasFiltradas.reduce((s, n) => s + pendenteDe(n), 0)
 
-  // ajusta quantas parcelas já foram repassadas
-  const setRepassadas = async (neg, novo) => {
-    const total = parcelasDe(neg)
-    const val = Math.min(total, Math.max(0, novo))
-    const anterior = neg.parcelas_repassadas
-    setNegociacoes(prev => prev.map(x => x.id === neg.id ? { ...x, parcelas_repassadas: val } : x))
-    const { error } = await updateNegociacaoConcluida(neg.id, { parcelas_repassadas: val })
+  // marca/desmarca uma parcela específica como repassada
+  const toggleParcela = async (neg, idx, checked) => {
+    const set = new Set(pagasDe(neg))
+    if (checked) set.add(idx); else set.delete(idx)
+    const arr = [...set].filter(i => i >= 1 && i <= parcelasDe(neg)).sort((a, b) => a - b)
+    const anterior = neg.parcelas_pagas
+    setNegociacoes(prev => prev.map(x => x.id === neg.id ? { ...x, parcelas_pagas: arr, parcelas_repassadas: arr.length } : x))
+    const { error } = await updateNegociacaoConcluida(neg.id, { parcelas_pagas: arr, parcelas_repassadas: arr.length })
     if (error) {
-      setNegociacoes(prev => prev.map(x => x.id === neg.id ? { ...x, parcelas_repassadas: anterior } : x))
+      setNegociacoes(prev => prev.map(x => x.id === neg.id ? { ...x, parcelas_pagas: anterior } : x))
       alert('Erro ao salvar o repasse: ' + (error.message || error))
     }
   }
@@ -339,6 +343,48 @@ export default function Dashboard({ session }) {
         </div>
       )}
 
+      {repasseNeg && (() => {
+        const rn = negociacoes.find(x => x.id === repasseNeg.id) || repasseNeg
+        const total = parcelasDe(rn)
+        const pagas = pagasDe(rn)
+        const porParcela = comissaoParcela(rn)
+        return (
+          <div className="modal-overlay" onClick={() => setRepasseNeg(null)}>
+            <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h2>Repasse das parcelas</h2>
+                <button onClick={() => setRepasseNeg(null)} className="close-button">×</button>
+              </div>
+              <div className="repasse-modal">
+                <p className="editneg-cliente">{nomePorCliente[rn.cliente_id] || 'Cliente'}</p>
+                <div className="repasse-resumo">
+                  <span>Comissão total: <strong>R$ {fmtMoeda(comissaoDe(rn))}</strong></span>
+                  <span>Por parcela: <strong>R$ {fmtMoeda(porParcela)}</strong></span>
+                  <span>Já repassado: <strong>R$ {fmtMoeda(jaRepassadoDe(rn))}</strong></span>
+                  <span className="pend">Pendente: <strong>R$ {fmtMoeda(pendenteDe(rn))}</strong></span>
+                </div>
+                <p className="repasse-dica">Marque cada parcela conforme você repassa:</p>
+                <div className="parcelas-grid">
+                  {Array.from({ length: total }, (_, i) => i + 1).map(idx => {
+                    const checked = pagas.includes(idx)
+                    return (
+                      <label key={idx} className={`parcela-item ${checked ? 'paga' : ''}`}>
+                        <input type="checkbox" checked={checked}
+                          onChange={(e) => toggleParcela(rn, idx, e.target.checked)} />
+                        <span>Parcela {idx} <small>R$ {fmtMoeda(porParcela)}</small></span>
+                      </label>
+                    )
+                  })}
+                </div>
+                <div className="form-actions">
+                  <button type="button" className="btn-cancel" onClick={() => setRepasseNeg(null)}>Fechar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
+
       <div className="dashboard-content">
         <div className="dash-tabs">
           <button
@@ -581,18 +627,14 @@ export default function Dashboard({ session }) {
                             {total <= 1 ? (
                               <label className="repasse-check">
                                 <input type="checkbox" checked={completo}
-                                  onChange={(e) => setRepassadas(n, e.target.checked ? 1 : 0)} />
+                                  onChange={(e) => toggleParcela(n, 1, e.target.checked)} />
                                 <span>{completo ? 'Repassado' : 'Pendente'}</span>
                               </label>
                             ) : (
-                              <div className="repasse-parcelas">
-                                <button type="button" className="rep-btn" disabled={feitas <= 0}
-                                  onClick={() => setRepassadas(n, feitas - 1)}>−</button>
-                                <span className="rep-cont">{feitas}/{total}</span>
-                                <button type="button" className="rep-btn" disabled={completo}
-                                  onClick={() => setRepassadas(n, feitas + 1)}>+</button>
-                                <span className="rep-pend">{completo ? 'ok' : `falta R$ ${fmtMoeda(pendenteDe(n))}`}</span>
-                              </div>
+                              <button type="button" className={`btn-repasse ${completo ? 'ok' : ''}`}
+                                onClick={() => setRepasseNeg(n)}>
+                                {feitas}/{total} parcelas {completo ? '✓' : `· falta R$ ${fmtMoeda(pendenteDe(n))}`}
+                              </button>
                             )}
                           </td>
                           <td>{n.responsavel || '—'}</td>
