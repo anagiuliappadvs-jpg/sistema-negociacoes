@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { jsPDF } from 'jspdf'
 import { updateCliente, deleteCliente, getLigacoesByCliente, saveLigacao, updateLigacao, deleteLigacao, getNegociacoesConcluidas, saveNegociacaoConcluida, getDividasByCliente, saveDivida, updateDivida, deleteDivida, getDocumentos, uploadDocumento, getDocumentoUrl, deleteDocumento } from '../lib/supabase'
+import { RESPONSAVEIS } from '../lib/responsaveis'
 import './ClienteDetalhes.css'
 
 // Data de hoje no fuso local (evita o "pulo" de um dia do toISOString em UTC)
@@ -479,8 +480,7 @@ export default function ClienteDetalhes({ cliente, onBack }) {
               <label>Responsável:</label>
               <select value={dados.responsavel || ''} onChange={(e) => handleResponsavelInline(e.target.value)}>
                 <option value="">— Não definido —</option>
-                <option value="Julia">Julia</option>
-                <option value="Maria Beatriz">Maria Beatriz</option>
+                {RESPONSAVEIS.map(r => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
             <span className={`status-badge status-${dados.status}`}>
@@ -576,8 +576,7 @@ export default function ClienteDetalhes({ cliente, onBack }) {
               <select value={form.responsavel || ''}
                 onChange={(e) => setForm({ ...form, responsavel: e.target.value })}>
                 <option value="">— Não definido —</option>
-                <option value="Julia">Julia</option>
-                <option value="Maria Beatriz">Maria Beatriz</option>
+                {RESPONSAVEIS.map(r => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
           </div>

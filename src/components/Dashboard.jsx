@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { getClientes, getTodasNegociacoesConcluidas, updateNegociacaoConcluida, deleteNegociacaoConcluida } from '../lib/supabase'
+import { RESPONSAVEIS } from '../lib/responsaveis'
 import ClienteForm from './ClienteForm'
 import ClienteDetalhes from './ClienteDetalhes'
 import './Dashboard.css'
@@ -340,8 +341,7 @@ export default function Dashboard({ session }) {
               <label>Responsável</label>
               <select value={responsavelFilter} onChange={(e) => setResponsavelFilter(e.target.value)}>
                 <option value="todos">Todos</option>
-                <option value="Julia">Julia</option>
-                <option value="Maria Beatriz">Maria Beatriz</option>
+                {RESPONSAVEIS.map(r => <option key={r} value={r}>{r}</option>)}
                 <option value="__sem__">Sem responsável</option>
               </select>
             </div>

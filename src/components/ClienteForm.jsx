@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { saveCliente } from '../lib/supabase'
+import { RESPONSAVEIS } from '../lib/responsaveis'
 import './ClienteForm.css'
 
 export default function ClienteForm({ onClose, onClienteAdicionado }) {
@@ -231,8 +232,7 @@ export default function ClienteForm({ onClose, onClienteAdicionado }) {
                 onChange={handleChange}
               >
                 <option value="">Selecione...</option>
-                <option value="Julia">Julia</option>
-                <option value="Maria Beatriz">Maria Beatriz</option>
+                {RESPONSAVEIS.map(r => <option key={r} value={r}>{r}</option>)}
               </select>
             </div>
 
