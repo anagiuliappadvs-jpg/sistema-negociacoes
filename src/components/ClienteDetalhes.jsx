@@ -1006,12 +1006,13 @@ export default function ClienteDetalhes({ cliente, onBack }) {
 
               <div className="form-group full-width">
                 <label>Responsável pela formalização</label>
-                <input
-                  type="text"
+                <select
                   value={conclusaoForm.responsavel}
                   onChange={(e) => setConclausaoForm({ ...conclusaoForm, responsavel: e.target.value })}
-                  placeholder="Nome do advogado responsável"
-                />
+                >
+                  <option value="">Selecione...</option>
+                  {RESPONSAVEIS.map(r => <option key={r} value={r}>{r}</option>)}
+                </select>
               </div>
 
               <div className="form-row">

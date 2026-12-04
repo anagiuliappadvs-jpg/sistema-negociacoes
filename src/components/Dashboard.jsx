@@ -312,8 +312,14 @@ export default function Dashboard({ session }) {
                 </div>
                 <div className="form-group">
                   <label>Responsável</label>
-                  <input type="text" value={negForm.responsavel}
-                    onChange={(e) => setNegForm({ ...negForm, responsavel: e.target.value })} />
+                  <select value={negForm.responsavel}
+                    onChange={(e) => setNegForm({ ...negForm, responsavel: e.target.value })}>
+                    <option value="">Selecione...</option>
+                    {negForm.responsavel && !RESPONSAVEIS.includes(negForm.responsavel) && (
+                      <option value={negForm.responsavel}>{negForm.responsavel}</option>
+                    )}
+                    {RESPONSAVEIS.map(r => <option key={r} value={r}>{r}</option>)}
+                  </select>
                 </div>
                 <div className="form-row">
                   <div className="form-group">
